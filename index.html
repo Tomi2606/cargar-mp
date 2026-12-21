@@ -34,6 +34,11 @@
   .seg button.on[data-t="Enviada"] { color: var(--out); }
   .seg button.on[data-t="Recibida"] { color: var(--in); }
 
+  .seg.sub { margin-top: 8px; display: none; }
+  .seg.sub.ver { display: grid; }
+  .seg.sub button { padding: 7px 0; font-size: 14px; }
+  .seg.sub button.on { color: var(--text); }
+  .oculto { display: none !important; }
   .monto { margin: 22px 0 6px; text-align: center; }
   .monto label { display: block; font-size: 13px; color: var(--hint); margin-bottom: 4px; }
   .monto .fila { display: flex; align-items: baseline; justify-content: center; gap: 6px; }
@@ -78,6 +83,10 @@
   <button data-t="Enviada" class="on">📤 Egreso</button>
   <button data-t="Recibida">📥 Ingreso</button>
 </div>
+<div class="seg sub" id="segFuturo">
+  <button data-f="0" class="on">✅ Ya lo recibí</button>
+  <button data-f="1">🗓️ A futuro</button>
+</div>
 
 <div class="monto">
   <label for="importe" id="lblImporte">¿Cuánto transferiste?</label>
@@ -88,14 +97,16 @@
 </div>
 <div class="eco" id="eco"></div>
 
+<div id="bloqueCats">
 <h2 id="tituloCats">Categoría</h2>
 <div class="chips" id="chips"></div>
 <div class="campo" id="nuevaCat">
   <input id="nombreCat" placeholder="Nombre de la categoría nueva" maxlength="40" enterkeyhint="done" autocapitalize="sentences">
 </div>
 <div class="nota" id="nota"></div>
+</div>
 
-<h2>Detalle y fecha</h2>
+<h2 id="tituloFecha">Detalle y fecha</h2>
 <div class="campo">
   <input id="detalle" placeholder="Opcional (ej: cena viernes)" maxlength="80" enterkeyhint="done">
   <input id="fecha" type="date">
@@ -116,7 +127,7 @@
   if (!Array.isArray(cats)) cats = [];
 
   const $ = id => document.getElementById(id);
-  const estado = { tipo: 'Enviada', cat: '', ingreso: false, nueva: false };
+  const estado = { tipo: 'Enviada', cat: '', ingreso: false, nueva: false, futuro: false };
 
   const hoy = new Date();
   const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -137,9 +148,20 @@
   const fmt = n => '$ ' + n.toLocaleString('es-AR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 
   function pintar() {
-    document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.t === estado.tipo));
+    document.querySelectorAll('.seg button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === estado.tipo));
     const recibida = estado.tipo === 'Recibida';
-    $('lblImporte').textContent = recibida ? '¿Cuánto recibiste?' : '¿Cuánto transferiste?';
+    const futuro = recibida && estado.futuro;
+    $('segFuturo').classList.toggle('ver', recibida);
+    document.querySelectorAll('#segFuturo button').forEach(b => b.classList.toggle('on', (b.dataset.f === '1') === futuro));
+    $('bloqueCats').classList.toggle('oculto', futuro);
+    $('tituloFecha').textContent = futuro ? 'Detalle y fecha en que lo esperás' : 'Detalle y fecha';
+    $('fecha').max = futuro ? '' : iso(hoy);
+    $('fecha').min = futuro ? iso(hoy) : '';
+    if (futuro && $('fecha').value <= iso(hoy)) $('fecha').value = '';
+    if (!futuro && (!$('fecha').value || $('fecha').value > iso(hoy))) $('fecha').value = iso(hoy);
+    $('detalle').placeholder = futuro ? 'Ej: Juan me devuelve el préstamo' : 'Opcional (ej: cena viernes)';
+    $('lblImporte').textContent = futuro ? '¿Cuánto esperás cobrar?'
+                                : recibida ? '¿Cuánto recibiste?' : '¿Cuánto transferiste?';
     $('tituloCats').textContent = recibida ? '¿Qué es?' : 'Categoría';
 
     const cont = $('chips');
@@ -182,8 +204,11 @@
   function actualizarBoton(n) {
     if (!enTelegram) return;
     const mb = tg.MainButton;
-    mb.setText(n ? `Guardar ${fmt(n)}` : 'Escribí el importe');
-    if (n) { mb.enable(); mb.color = tg.themeParams.button_color || '#2b8be6'; }
+    const futuro = estado.tipo === 'Recibida' && estado.futuro;
+    const listo = n && (!futuro || $('fecha').value);
+    mb.setText(!n ? 'Escribí el importe' : !listo ? 'Elegí la fecha en que lo esperás'
+               : futuro ? `Guardar previsto ${fmt(n)}` : `Guardar ${fmt(n)}`);
+    if (listo) { mb.enable(); mb.color = tg.themeParams.button_color || '#2b8be6'; }
     else { mb.disable(); mb.color = tg.themeParams.hint_color || '#999999'; }
     mb.show();
   }
@@ -191,6 +216,13 @@
   function guardar() {
     const n = importe();
     if (!n) return;
+    if (estado.tipo === 'Recibida' && estado.futuro) {
+      if (!$('fecha').value) return;
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+      tg.sendData(JSON.stringify({ v: 1, previsto: true, importe: n,
+                                   detalle: $('detalle').value.trim().slice(0, 80), fecha: $('fecha').value }));
+      return;
+    }
     const datos = {
       v: 1,
       tipo: estado.tipo,
@@ -205,11 +237,17 @@
     tg.sendData(JSON.stringify(datos));   // cierra la pantalla y le manda los datos al bot
   }
 
-  document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.seg button[data-t]').forEach(b => b.onclick = () => {
     estado.tipo = b.dataset.t;
-    if (estado.tipo === 'Enviada') estado.ingreso = false;
+    if (estado.tipo === 'Enviada') { estado.ingreso = false; estado.futuro = false; }
     pintar();
   });
+  document.querySelectorAll('#segFuturo button').forEach(b => b.onclick = () => {
+    estado.futuro = b.dataset.f === '1';
+    pintar();
+    if (estado.futuro) setTimeout(() => $('fecha').focus(), 50);
+  });
+  $('fecha').addEventListener('change', () => actualizarBoton(importe()));
   $('importe').addEventListener('input', pintar);
   $('nombreCat').addEventListener('input', () => {
     const v = $('nombreCat').value.trim();
