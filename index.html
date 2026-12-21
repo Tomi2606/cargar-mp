@@ -54,6 +54,10 @@
   }
   .chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
   .chip.ing.on { border-color: var(--in); background: var(--in); color: #fff; }
+  .chip.nueva { background: transparent; border: 1.5px dashed var(--hint); color: var(--hint); }
+  .chip.nueva.on { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+  #nuevaCat { margin-top: 10px; display: none; }
+  #nuevaCat.ver { display: flex; }
   .nota { font-size: 13px; color: var(--hint); margin-top: 8px; min-height: 18px; }
 
   .campo { display: flex; gap: 8px; }
@@ -86,6 +90,9 @@
 
 <h2 id="tituloCats">Categoría</h2>
 <div class="chips" id="chips"></div>
+<div class="campo" id="nuevaCat">
+  <input id="nombreCat" placeholder="Nombre de la categoría nueva" maxlength="40" enterkeyhint="done" autocapitalize="sentences">
+</div>
 <div class="nota" id="nota"></div>
 
 <h2>Detalle y fecha</h2>
@@ -109,7 +116,7 @@
   if (!Array.isArray(cats)) cats = [];
 
   const $ = id => document.getElementById(id);
-  const estado = { tipo: 'Enviada', cat: '', ingreso: false };
+  const estado = { tipo: 'Enviada', cat: '', ingreso: false, nueva: false };
 
   const hoy = new Date();
   const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -138,11 +145,19 @@
     const cont = $('chips');
     cont.innerHTML = '';
     if (recibida) cont.appendChild(chip('💵 Ingreso', estado.ingreso, () => { estado.ingreso = true; estado.cat = ''; pintar(); }, 'ing'));
-    cats.forEach(c => cont.appendChild(chip(recibida ? '↩️ ' + c : c, !estado.ingreso && estado.cat === c,
-      () => { estado.cat = estado.cat === c ? '' : c; estado.ingreso = false; pintar(); })));
+    cats.forEach(c => cont.appendChild(chip(recibida ? '↩️ ' + c : c, !estado.ingreso && !estado.nueva && estado.cat === c,
+      () => { estado.cat = estado.cat === c ? '' : c; estado.ingreso = false; estado.nueva = false; pintar(); })));
+    cont.appendChild(chip('➕ Nueva', estado.nueva, () => {
+      estado.nueva = !estado.nueva; estado.cat = ''; estado.ingreso = false; pintar();
+      if (estado.nueva) setTimeout(() => $('nombreCat').focus(), 50);
+    }, 'nueva'));
+    $('nuevaCat').classList.toggle('ver', estado.nueva);
+    const nombreNueva = $('nombreCat').value.trim();
 
     let nota = '';
-    if (recibida && estado.ingreso) nota = 'Plata que entra: suma a ingresos, no toca los gastos.';
+    if (estado.nueva) nota = nombreNueva ? `Se crea la categoría ${nombreNueva}` + (recibida ? ' y se carga como reintegro.' : '.')
+                                         : 'Escribí el nombre y se crea al guardar.';
+    else if (recibida && estado.ingreso) nota = 'Plata que entra: suma a ingresos, no toca los gastos.';
     else if (recibida && estado.cat) nota = `Reintegro: se resta de ${estado.cat}.`;
     else if (!estado.cat) nota = 'Si no elegís, el bot te pregunta después.';
     $('nota').textContent = nota;
@@ -180,7 +195,8 @@
       v: 1,
       tipo: estado.tipo,
       importe: n,
-      categoria: estado.ingreso ? '' : estado.cat,
+      categoria: estado.ingreso ? '' : (estado.nueva ? $('nombreCat').value.trim().slice(0, 40) : estado.cat),
+      nueva: estado.nueva && !!$('nombreCat').value.trim(),
       ingreso: estado.tipo === 'Recibida' && estado.ingreso,
       detalle: $('detalle').value.trim().slice(0, 80),
       fecha: $('fecha').value
@@ -195,6 +211,12 @@
     pintar();
   });
   $('importe').addEventListener('input', pintar);
+  $('nombreCat').addEventListener('input', () => {
+    const v = $('nombreCat').value.trim();
+    $('nota').textContent = v ? `Se crea la categoría ${v}` + (estado.tipo === 'Recibida' ? ' y se carga como reintegro.' : '.')
+                              : 'Escribí el nombre y se crea al guardar.';
+  });
+  $('nombreCat').addEventListener('keydown', e => { if (e.key === 'Enter') $('nombreCat').blur(); });
   $('importe').addEventListener('keydown', e => { if (e.key === 'Enter') $('importe').blur(); });
 
   if (enTelegram) {
